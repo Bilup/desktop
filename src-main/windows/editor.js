@@ -741,6 +741,20 @@ class EditorWindow extends ProjectRunningWindow {
     this.window.webContents.setBackgroundThrottling(settings.backgroundThrottling);
   }
 
+  handlePermissionCheck (permission, details) {
+    if (permission === 'geolocation') {
+      return true;
+    }
+    return super.handlePermissionCheck(permission, details);
+  }
+
+  async handlePermissionRequest (permission, details) {
+    if (permission === 'geolocation') {
+      return true;
+    }
+    return super.handlePermissionRequest(permission, details);
+  }
+
   onBeforeRequest (details, callback) {
     if (details.resourceType === 'cspReport' || details.resourceType === 'ping') {
       return callback({

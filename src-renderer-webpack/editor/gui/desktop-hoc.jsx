@@ -96,10 +96,10 @@ const securityManager = {
 
   // Managed by Electron main process:
   canReadClipboard: () => true,
-  canNotify: () => true,
+  canNotify: () => true
 
-  // Does not work in Electron:
-  canGeolocate: () => false
+  // Geolocation falls back to the scratch-gui permission prompt; the Electron
+  // permission handlers in EditorWindow then allow the browser request.
 };
 
 const USERNAME_KEY = 'tw:username';

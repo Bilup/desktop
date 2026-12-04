@@ -68,7 +68,10 @@ class ProjectRunningWindow extends AbtractWindow {
       permission === 'notifications' ||
 
       // Custom fonts menu
-      permission === 'local-fonts'
+      permission === 'local-fonts' ||
+
+      // Location sensing blocks
+      permission === 'geolocation'
     );
   }
 

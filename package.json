@@ -164,7 +164,8 @@
         "ITSAppUsesNonExemptEncryption": false,
         "LSMultipleInstancesProhibited": true,
         "NSCameraUsageDescription": "This app requires camera access when using the video sensing or face sensing blocks.",
-        "NSMicrophoneUsageDescription": "This app requires microphone access when recording sounds or detecting loudness."
+        "NSMicrophoneUsageDescription": "This app requires microphone access when recording sounds or detecting loudness.",
+        "NSLocationWhenInUseUsageDescription": "This app requires location access when using the location sensing blocks."
       },
       "target": [
         {

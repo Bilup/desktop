@@ -145,3 +145,80 @@ patchFile(
     )
   }]
 );
+
+// Patch 6: git-modal.jsx - show the Remote tab on desktop.
+//
+// The Remote view uses the same local lib/git operations as the rest of the
+// modal (add/fetch/pull/push/clone), so the Scratch Desktop guard only hides a
+// working feature on Bilup Desktop.
+patchFile(
+  'node_modules/scratch-gui/src/components/mw-git-modal/git-modal.jsx',
+  'git-modal.jsx',
+  [{
+    test: (c) => /\.\.\.\(!isScratchDesktop\(\) \? \[[\s\S]*?\] : \[\]\),/.test(c),
+    apply: (c) => c.replace(
+      /\.\.\.\(!isScratchDesktop\(\) \? (\[[\s\S]*?\]) : \[\]\),/,
+      '...$1,'
+    )
+  }]
+);
+
+// Patch 7: tw-disable-cloud-variables - stop marking the addon unsupported.
+//
+// The addon only flips the cloud toggle, which works with the desktop's local
+// provider too, so there is no reason to hide it from desktop users.
+patchFile(
+  'node_modules/scratch-gui/src/addons/addons/tw-disable-cloud-variables/_manifest_entry.js',
+  'tw-disable-cloud-variables/_manifest_entry.js',
+  [{
+    test: (c) => /if \(isScratchDesktop\(\)\) manifest\.unsupported = true;/.test(c),
+    apply: (c) => c.replace(/\nif \(isScratchDesktop\(\)\) manifest\.unsupported = true;/, '')
+  }]
+);
+
+// Patch 8: tips-library.jsx - show every tutorial on desktop.
+//
+// The web build hides tutorials that require a starter project and tutorials
+// that are only videos. Desktop can activate those decks in place (the starter
+// project branch below is web-only), so keep the same library as the web.
+patchFile(
+  'node_modules/scratch-gui/src/containers/tips-library.jsx',
+  'tips-library.jsx',
+  [{
+    test: (c) => /\.filter\(id => \{[\s\S]*?if \(notScratchDesktop\(\)\) return true;[\s\S]*?\n            \}\)/.test(c),
+    apply: (c) => c.replace(
+      /\.filter\(id => \{[\s\S]*?if \(notScratchDesktop\(\)\) return true;[\s\S]*?\n            \}\)/,
+      '.filter(() => true)'
+    )
+  }, {
+    test: (c) => /if \(item\.requiredProjectId && \(item\.requiredProjectId !== this\.props\.projectId\)\) \{/.test(c),
+    apply: (c) => c.replace(
+      /if \(item\.requiredProjectId && \(item\.requiredProjectId !== this\.props\.projectId\)\) \{/,
+      'if (notScratchDesktop() && item.requiredProjectId && ' +
+      '(item.requiredProjectId !== this.props.projectId)) {'
+    )
+  }]
+);
+
+// Patch 9: cards.jsx - load tutorial videos on desktop.
+patchFile(
+  'node_modules/scratch-gui/src/containers/cards.jsx',
+  'cards.jsx',
+  [{
+    test: (c) => /showVideos: notScratchDesktop\(\)/.test(c),
+    apply: (c) => c.replace('showVideos: notScratchDesktop()', 'showVideos: true')
+  }]
+);
+
+// Patch 10: settings-modal.jsx - show "Disable cloud variables" on desktop.
+patchFile(
+  'node_modules/scratch-gui/src/components/tw-settings-modal/settings-modal.jsx',
+  'settings-modal.jsx',
+  [{
+    test: (c) => /component: DisableCloudVariables,[\s\S]*?condition: \(\) => !isScratchDesktop\(\)/.test(c),
+    apply: (c) => c.replace(
+      /(component: DisableCloudVariables,[\s\S]*?\}\),)\s*condition: \(\) => !isScratchDesktop\(\)/,
+      '$1'
+    )
+  }]
+);
