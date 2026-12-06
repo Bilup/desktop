@@ -1,5 +1,23 @@
 [
   {
+    "version": "2.1.3",
+    "date": "2026-12-06",
+    "notes": [
+      "Improved the performance of the Frosted Glass Theme",
+      "Improved the UI of the assets manager",
+      "Fixed bugs in window animations and context menu animations",
+      "Added the \"Compact Editor\" addon",
+      "Added icons to the context menu",
+      "Added the \"If Block Plus Button\" addon",
+      "Synced the costume and sound editing features from upstream",
+      "Fixed a bug where Git was incompatible with Gitee",
+      "Desktop: unlocked some hidden features",
+      "Improved the error message shown in the menu when compilation fails",
+      "Improved the middle-click block search",
+      "Fixed a bug where custom themes were misaligned"
+    ]
+  },
+  {
     "version": "2.1.2",
     "date": "2026-11-23",
     "notes": [

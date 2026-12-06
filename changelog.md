@@ -2,6 +2,20 @@ This document is the authoritative source for Bilup's changelogs. Everything els
 
 Prefix notes with "Windows:", "macOS:", or "Linux:" as needed. Do not use **formatting** or [links](https://desktop.bilup.org/).
 
+# 2.1.3 (2026-12-06)
+- Improved the performance of the Frosted Glass Theme
+- Improved the UI of the assets manager
+- Fixed bugs in window animations and context menu animations
+- Added the "Compact Editor" addon
+- Added icons to the context menu
+- Added the "If Block Plus Button" addon
+- Synced the costume and sound editing features from upstream
+- Fixed a bug where Git was incompatible with Gitee
+- Desktop: unlocked some hidden features
+- Improved the error message shown in the menu when compilation fails
+- Improved the middle-click block search
+- Fixed a bug where custom themes were misaligned
+
 # 2.1.2 (2026-11-23)
 - Updated the Settings feature (some addons have now been moved into Settings)
 - Fixed a bug where font previews did not take effect
