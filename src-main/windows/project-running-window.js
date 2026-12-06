@@ -123,8 +123,16 @@ class ProjectRunningWindow extends AbtractWindow {
       // Some third-party APIs (eg. YouTube embeds) require a non-empty referer header.
       // The website being contacted already receives "bilup-desktop/x.y.z" in the user-agent so this isn't
       // revealing any metadata that they couldn't already have access to.
+      //
+      // `requestHeaders` REPLACES the whole set ("When provided, request will be
+      // made with these headers"), so the existing headers must be spread in.
+      // Returning only `{referer}` used to drop Authorization, Content-Type,
+      // Accept, ... from every https request made by the editor — which is why
+      // git push was answered with a bare "401 Unauthorized" even though the
+      // token was valid: the credential never left the app.
       return callback({
         requestHeaders: {
+          ...details.requestHeaders,
           referer: 'https://desktop.bilup.org/referer.html'
         }
       });
