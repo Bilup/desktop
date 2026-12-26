@@ -61,6 +61,97 @@ if (lockArgIndex !== -1 && !localLock) {
     process.exit(1);
 }
 
+// 拉取 pnpm-lock.yaml 的抗抖动策略：
+//   - raw.githubusercontent.com 偶发 5xx（2026-12-26 CI 上就是 HTTP 503），单次 fetch
+//     直接抛错会打断整条流水线。5xx / 429 / 超时 / 网络错误按退避重试，4xx 视为确定性
+//     错误立即换下一个来源。
+//   - 多渠道兜底：raw -> GitHub contents API -> jsDelivr。前两个是实时内容；
+//     jsDelivr 对分支有缓存，可能滞后数小时，只在最后兜底并显式告警。
+const RETRY_DELAYS_MS = [1000, 3000, 7000];
+const REQUEST_TIMEOUT_MS = 20000;
+
+const LOCK_CONTENT_MARKER = 'lockfileVersion';
+
+const SOURCES = [
+    {
+        name: 'raw.githubusercontent.com',
+        url: `https://raw.githubusercontent.com/${GUI_REPO}/${GUI_BRANCH}/pnpm-lock.yaml`,
+    },
+    {
+        name: 'GitHub API',
+        url: `https://api.github.com/repos/${GUI_REPO}/contents/pnpm-lock.yaml?ref=${GUI_BRANCH}`,
+        headers: {
+            // raw 格式直接返回文件原文，省掉 base64 解码
+            accept: 'application/vnd.github.raw+json',
+            // 匿名调用按 IP 限 60 次/小时（托管 runner 共用出口 IP，容易被限流）；
+            // workflow 里传了 GITHUB_TOKEN 就带上，配额提到 1000 次/小时
+            ...(process.env.GITHUB_TOKEN ? {authorization: `Bearer ${process.env.GITHUB_TOKEN}`} : {}),
+        },
+    },
+    {
+        name: 'jsDelivr',
+        url: `https://cdn.jsdelivr.net/gh/${GUI_REPO}@${GUI_BRANCH}/pnpm-lock.yaml`,
+        staleHint: 'jsDelivr 会缓存分支内容，若随后 yarn install 版本旧于网页端，等缓存过期重跑即可',
+    },
+];
+
+class FetchError extends Error {
+    /**
+     * @param {string} message
+     * @param {boolean} retryable
+     */
+    constructor(message, retryable) {
+        super(message);
+        this.retryable = retryable;
+    }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * 对单个来源做带退避的重试拉取，并校验响应确实是 pnpm-lock.yaml。
+ * @param {{name: string, url: string, headers?: Record<string, string>}} source
+ * @returns {Promise<string>}
+ */
+const fetchWithRetry = async (source) => {
+    const attempts = RETRY_DELAYS_MS.length + 1;
+    let lastError;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+        try {
+            const response = await fetch(source.url, {
+                headers: {
+                    accept: 'text/plain, application/yaml, */*',
+                    'user-agent': 'bilup-desktop-sync-scratch-deps',
+                    ...source.headers,
+                },
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            });
+            if (!response.ok) {
+                // 5xx / 429 是临时的；404 / 403 之类重试也没用，直接换来源
+                const retryable = response.status >= 500 || response.status === 429;
+                throw new FetchError(`HTTP ${response.status}`, retryable);
+            }
+            const text = await response.text();
+            if (!text.includes(LOCK_CONTENT_MARKER)) {
+                // 200 但拿到的是错误页/被劫持的 HTML，按临时故障重试
+                throw new FetchError('响应不是 pnpm-lock.yaml（缺少 lockfileVersion）', true);
+            }
+            return text;
+        } catch (error) {
+            lastError = error instanceof FetchError
+                ? error
+                : new FetchError(error?.message || String(error), true);
+            if (!lastError.retryable || attempt === attempts) {
+                throw lastError;
+            }
+            const delay = RETRY_DELAYS_MS[attempt - 1];
+            console.warn(`[sync] ${source.name} 第 ${attempt} 次失败（${lastError.message}），${delay}ms 后重试`);
+            await sleep(delay);
+        }
+    }
+    throw lastError;
+};
+
 /**
  * @returns {Promise<string>} pnpm-lock.yaml 内容
  */
@@ -69,13 +160,24 @@ const readLockfile = async () => {
         console.log(`[sync] 读取本地 lockfile：${localLock}`);
         return fs.readFileSync(localLock, 'utf-8');
     }
-    const url = `https://raw.githubusercontent.com/${GUI_REPO}/${GUI_BRANCH}/pnpm-lock.yaml`;
-    console.log(`[sync] 拉取 ${url}`);
-    const response = await fetch(url);
-    if (!response.ok) {
-        throw new Error(`拉取 pnpm-lock.yaml 失败：HTTP ${response.status}`);
+    const failures = [];
+    for (const source of SOURCES) {
+        console.log(`[sync] 拉取 ${source.url}`);
+        try {
+            const lock = await fetchWithRetry(source);
+            if (failures.length) {
+                console.warn(`[sync] 已回退到 ${source.name}，先前失败：${failures.join('；')}`);
+            }
+            if (source.staleHint) {
+                console.warn(`[sync] 注意：${source.staleHint}`);
+            }
+            return lock;
+        } catch (error) {
+            failures.push(`${source.name}: ${error.message}`);
+            console.warn(`[sync] ${source.name} 不可用（${error.message}），尝试下一个来源`);
+        }
     }
-    return response.text();
+    throw new Error(`拉取 pnpm-lock.yaml 失败，所有来源均不可用：${failures.join('；')}`);
 };
 
 /**
