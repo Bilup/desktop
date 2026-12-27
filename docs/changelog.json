@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.1.4",
+    "date": "2026-12-27",
+    "notes": [
+      "Added a series of animations for loading screens and other places",
+      "Improved parts of the Frosted Glass Theme",
+      "Fixed bugs in bookmarks",
+      "Reworked the \"Fonts\" UI page",
+      "Improved the UI for selecting costumes, sprites, backdrops and sounds",
+      "Improved the UI of addon settings",
+      "Reworked the \"Load Custom Addons\" feature",
+      "Fixed several issues with the costume editor",
+      "Fixed bugs in the context menus of the costume editor and sound editor",
+      "A series of other updates"
+    ]
+  },
+  {
     "version": "2.1.3",
     "date": "2026-12-06",
     "notes": [
