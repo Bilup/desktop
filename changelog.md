@@ -2,6 +2,9 @@ This document is the authoritative source for Bilup's changelogs. Everything els
 
 Prefix notes with "Windows:", "macOS:", or "Linux:" as needed. Do not use **formatting** or [links](https://desktop.bilup.org/).
 
+# 2.1.5 (2026-12-27)
+- Emergency fix for a critical issue about addons settings
+
 # 2.1.4 (2026-12-27)
 - Added a series of animations for loading screens and other places
 - Improved parts of the Frosted Glass Theme

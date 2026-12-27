@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.1.5",
+    "date": "2026-12-27",
+    "notes": [
+      "Emergency fix for a critical issue about addons settings"
+    ]
+  },
+  {
     "version": "2.1.4",
     "date": "2026-12-27",
     "notes": [
