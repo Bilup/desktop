@@ -99,7 +99,17 @@ jobs:
 
   package-mac:
     needs: build
-    runs-on: macos-latest
+    # 换离 arm64 池：macos-latest / macos-15 / macos-26 目前是同一个 arm64(M1) 池，高负载时会长时间拿不到机器；
+    # macos-15-intel 是独立的 x86_64 池。以后要切自托管 / 第三方 runner，在仓库 Variables 里设 MAC_RUNNER 即可，不用改文件。
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 120
+    # 与 release.yml 的 package-mac 共用同一个并发组（按提交 + target 区分），单向取消：
+    # Release 的 mac job 入组时 cancel-in-progress: true，会把这里同 target 的 macOS 构建（排队中或运行中）取消；
+    # 这里设 false，所以 CI 晚一步入组时只会 pending 等待，绝不会反过来把 Release 的 mac 构建取消。
+    # CI 的 linux/windows 构建不受影响，不同 target 之间也互不影响。
+    concurrency:
+      group: macos-${{ github.repository }}-${{ github.sha }}-${{ matrix.target }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
