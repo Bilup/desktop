@@ -36,7 +36,7 @@ const getDefaultProjectTitle = (filename) => {
   return match[1];
 };
 
-const openIframeWindow = (id, title, url, width, height) => {
+const openIframeWindow = (id, title, url, width, height, minWidth = 400, minHeight = 300) => {
   const existing = WindowManager.getWindow(id);
   if (existing) {
     existing.show().bringToFront();
@@ -47,8 +47,8 @@ const openIframeWindow = (id, title, url, width, height) => {
     title,
     width,
     height,
-    minWidth: 400,
-    minHeight: 300
+    minWidth,
+    minHeight
   });
   const iframe = document.createElement('iframe');
   iframe.src = url;
@@ -66,7 +66,18 @@ const openIframeWindow = (id, title, url, width, height) => {
 
 const handleClickAddonSettings = (search, title) => {
   const hash = typeof search === 'string' && search ? `#${search}` : '';
-  openIframeWindow('addonSettings', title || 'Addon Settings', `tw-editor://./addons/addons.html${hash}`, 700, 650);
+  // 与网页端设置窗口保持一致的尺寸（render-interface.jsx：900x700，最小 600x400）。
+  // 窗口宽度低于 760px 会触发 settings.css 的单栏断点，而网页端默认是双栏布局；
+  // 默认 700x650 会让桌面端永远落在窄屏样式里，看起来和网页端不一样。
+  openIframeWindow(
+    'addonSettings',
+    title || 'Addon Settings',
+    `tw-editor://./addons/addons.html${hash}`,
+    900,
+    700,
+    600,
+    400
+  );
 };
 
 const handleClickNewWindow = () => {

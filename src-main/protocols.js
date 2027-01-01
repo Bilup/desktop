@@ -336,9 +336,14 @@ const memoryCacheSet = (key, data) => {
 };
 
 /**
- * Whether the remote fallback should be attempted right now. After a failed
- * attempt we enter a short cooldown so we don't hammer an unreachable server
- * (and force users to wait for timeouts) on every single request.
+ * Whether the remote source may be contacted right now: the scheme has a
+ * remote base URL, the network is online, and we are not inside the short
+ * cooldown that follows a failed attempt (so an unreachable server doesn't
+ * make every request wait out a timeout).
+ *
+ * 这里故意不看 settings.cloudExtensions：那个开关决定的是"这次加载要不要在
+ * 关键路径上等云端"，而不是"允不允许访问云端"。关闭时仍然会在后台悄悄查更新
+ * （见 resolveBrotliData）。
  *
  * 冷却按 scheme 各记一份。以前是一个全局时间戳：任何一个库（vercel.app 上的
  * SharkPools 最容易）超时之后，60 秒内**所有**扩展库都不再回源 —— 包括"本地
@@ -347,9 +352,8 @@ const memoryCacheSet = (key, data) => {
  * @type {Map<string, number>}
  */
 const remoteFallbackCooldownUntil = new Map();
-const shouldUseRemoteFallback = (metadata) => (
+const canAttemptRemoteFallback = (metadata) => (
   metadata.remoteFallback &&
-  settings.cloudExtensions &&
   net.isOnline() &&
   Date.now() >= (remoteFallbackCooldownUntil.get(metadata.scheme) || 0)
 );
@@ -514,7 +518,7 @@ const tryReadLocal = async (metadata, relativePath) => {
 
 /**
  * Tries the remote fallback. On failure records a cooldown so subsequent
- * requests skip straight to the local cache.
+ * requests skip the remote until the cooldown expires.
  *
  * When the remote responds with content that differs from the local caches,
  * it is written into the writable runtime cache, effectively "overwriting"
@@ -528,7 +532,7 @@ const tryReadLocal = async (metadata, relativePath) => {
  * @returns {Promise<Buffer|null>}
  */
 const tryFetchRemote = async (metadata, relativePath, localData = null) => {
-  if (!shouldUseRemoteFallback(metadata)) {
+  if (!canAttemptRemoteFallback(metadata)) {
     return null;
   }
   const url = toRemoteFallbackURL(metadata.remoteFallback, relativePath);
@@ -561,6 +565,27 @@ const tryFetchRemote = async (metadata, relativePath, localData = null) => {
 };
 
 /**
+ * 云端优先模式下，同一个文件的并发请求共用一次云端拉取。
+ *
+ * 内存缓存此时只作为"已解压内容 / 本地兜底"使用、不参与"要不要问云端"的决策，
+ * 所以像扩展脚本被 <link rel=preload> 和 <script> 各请求一次这种并发
+ * 必须在"拉取中"这一层合并，否则会重复走网络（最坏还要等两次超时）。
+ * @type {Map<string, Promise<Buffer|null>>}
+ */
+const inflightRemoteFetches = new Map();
+const fetchRemoteShared = (metadata, relativePath, key) => {
+  const existing = inflightRemoteFetches.get(key);
+  if (existing) {
+    return existing;
+  }
+  const pending = tryFetchRemote(metadata, relativePath).finally(() => {
+    inflightRemoteFetches.delete(key);
+  });
+  inflightRemoteFetches.set(key, pending);
+  return pending;
+};
+
+/**
  * 正在进行中的后台云端刷新，按 `scheme:relativePath` 去重，避免同一个文件
  * 在一批并发请求里被重复拉取。
  * @type {Set<string>}
@@ -571,19 +596,17 @@ const inflightRemoteRefreshes = new Set();
  * Stale-while-revalidate：本地缓存已经命中时，立刻把内容交给渲染进程，同时
  * 在后台悄悄问一次云端有没有新版本。
  *
- * 这是桌面端相对网页端能做到 "更快" 的关键点：改造前是 "云端优先"，也就是
- * 每个扩展文件的响应都要先等一次网络往返；在 extensions.turbowarp.org /
- * mistium.com / vercel.app 被墙或缓慢的网络下，单次请求最长要挂 5 秒
- * （REMOTE_FETCH_TIMEOUT_MS）才回退本地，扩展加载、扩展画廊打开都会被拖死。
- * 改成后台刷新后，云端仍然会更新本地缓存（保留了原来的产品意图），但网络
- * 彻底离开关键路径。
+ * 只有在用户关闭「从云端加载扩展」（settings.cloudExtensions === false）时
+ * 才走这里：本次加载不等网络，但云端仍然会在有条件（联网且不在冷却期）时
+ * 更新本地缓存，下次加载生效。开启该设置时由 resolveBrotliData 在关键路径上
+ * 直接向云端拉取，不会走这条后台路径。
  * @param {Metadata} metadata
  * @param {string} relativePath
  * @param {string} key 进程内缓存 key
  * @param {Buffer} localData 当前本地内容
  */
 const refreshFromRemoteInBackground = (metadata, relativePath, key, localData) => {
-  if (!shouldUseRemoteFallback(metadata) || inflightRemoteRefreshes.has(key)) {
+  if (!canAttemptRemoteFallback(metadata) || inflightRemoteRefreshes.has(key)) {
     return;
   }
 
@@ -606,8 +629,17 @@ const refreshFromRemoteInBackground = (metadata, relativePath, key, localData) =
 /**
  * Resolves a file for a brotli-cached scheme.
  *
- * 读取顺序：进程内缓存 -> 本地缓存（运行时缓存优先，其次打包缓存）->
- * 只有本地完全没有时才同步等云端（例如云端新增、本地包里还没有的扩展文件）。
+ * 两条路径由 settings.cloudExtensions（设置里的「从云端加载扩展」）决定：
+ * - 开启：关键路径先向云端拉取（最多等 5 秒 REMOTE_FETCH_TIMEOUT_MS）。
+ *   拉到后与本地副本比对，内容有变化就写入运行时缓存覆盖本地（读取时优先
+ *   于打包缓存），并返回云端内容；拉不到（断网、超时、出错或处于 60 秒
+ *   冷却期）则退回本地兜底：本地有副本就用，没有才报错。
+ * - 关闭：进程内缓存 -> 本地缓存（运行时缓存优先，其次打包缓存）立即返回；
+ *   随后在后台有条件（联网且不在冷却期）时悄悄查云端，有更新写回本地，
+ *   下次加载生效，本次请求不等它。
+ *
+ * 注意开启时内存缓存不参与"要不要问云端"的决策 —— 它只存已解压内容、以及
+ * 作为云端拉取失败时的本地兜底；同一文件的并发请求由 fetchRemoteShared 合并。
  * @param {Metadata} metadata
  * @param {string} relativePath
  * @returns {Promise<Buffer>}
@@ -615,23 +647,30 @@ const refreshFromRemoteInBackground = (metadata, relativePath, key, localData) =
 const resolveBrotliData = async (metadata, relativePath) => {
   const key = memoryCacheKey(metadata.scheme, relativePath);
 
-  const cached = memoryCacheGet(key);
-  if (cached) {
-    return cached;
+  if (settings.cloudExtensions) {
+    // 云端优先：拉取 + 与本地比对/覆盖都在 tryFetchRemote 里完成。
+    const remoteData = await fetchRemoteShared(metadata, relativePath, key);
+    if (remoteData) {
+      memoryCacheSet(key, remoteData);
+      return remoteData;
+    }
+
+    // 云端拉不到：本地兜底（失败冷却已在 tryFetchRemote 里按 scheme 记下）。
+    const fallback = memoryCacheGet(key) || await tryReadLocal(metadata, relativePath);
+    if (fallback) {
+      memoryCacheSet(key, fallback);
+      return fallback;
+    }
+
+    throw new Error(`Failed to read file: ${relativePath}`);
   }
 
-  const localData = await tryReadLocal(metadata, relativePath);
+  // 关闭云端加载：本地优先，命中后后台悄悄查更新。
+  const localData = memoryCacheGet(key) || await tryReadLocal(metadata, relativePath);
   if (localData) {
     memoryCacheSet(key, localData);
     refreshFromRemoteInBackground(metadata, relativePath, key, localData);
     return localData;
-  }
-
-  // 本地缓存缺失，只能等云端（有 5s 超时兜底，不会永久挂住）。
-  const remoteData = await tryFetchRemote(metadata, relativePath);
-  if (remoteData) {
-    memoryCacheSet(key, remoteData);
-    return remoteData;
   }
 
   throw new Error(`Failed to read file: ${relativePath}`);
